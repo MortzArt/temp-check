@@ -196,7 +196,9 @@ const rect = (id: string, x: number, y: number, width: number, height: number, c
 function front(v: View): Element[] {
   const today = v.log[dayKey(new Date())];
   // The firmware plays the face's motion at 25 fps; the app only says which section.
-  const face: Element = { id: "face", type: "animation", path: "animations/moods.anim", ...faceSection(v, today), x: 0, y: 0 };
+  // A drawn animation keeps playing what it started with, so a new section gets a new id: the old face is cleared, the new one starts.
+  const motion = faceSection(v, today);
+  const face: Element = { id: `face_${motion.section}`, type: "animation", path: "animations/moods.anim", ...motion, x: 0, y: 0 };
   const X = 19;
 
   if (v.mode === "ask") {
