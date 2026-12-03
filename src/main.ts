@@ -9,7 +9,7 @@ const WHITE = "#FFFFFFFF";
 const GRAY = "#8A8F9CFF";
 const DIM = "#3A3D45FF";
 
-/** Moods 1..5, worst to best. The face pictures are made by tools/make_faces.py. */
+/** Moods 1..5, worst to best. Their faces move in animations/moods.anim (tools/make_motion.py), drawn from the ones of tools/make_faces.py. */
 const MOODS = [
   { label: "Awful", color: "#FF3B30FF" },
   { label: "Bad", color: "#FF8A00FF" },
@@ -22,6 +22,11 @@ const mood = (n: number) => MOODS[n - 1]!;
 const LOG_KEY = "log";
 /** Days of history kept on the bar: enough for the week shown, small enough for localStorage. */
 const KEEP_DAYS = 60;
+/**
+ * Lengths of the one-shot sections of animations/moods.anim, in ms (frames / 25 fps), from tools/make_motion.py:
+ * a face pops in when the wheel reaches it, and the saved mood's acknowledgement plays before the home screen.
+ */
+const ENTER_MS = 320;
 const SAVED_MS = 1500;
 const CHIME = "shared/sounds/calendar_event_starts.snd";
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -143,7 +148,24 @@ function createScreen() {
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 type Mode = "home" | "ask" | "saved";
-type View = { mode: Mode; pick: number; log: Log; settings: Settings };
+type View = {
+  mode: Mode;
+  pick: number;
+  log: Log;
+  settings: Settings;
+  /** The picked face is popping in (the wheel just reached it). */
+  entering: boolean;
+  /** The reminder time has passed and today is still not logged. */
+  overdue: boolean;
+};
+
+/** Which part of animations/moods.anim the face plays now. */
+function faceSection(v: View, today: number | undefined): { section: string; loop: boolean } {
+  if (v.mode === "saved") return { section: `saved_${v.pick}`, loop: false };
+  if (v.mode === "ask") return v.entering ? { section: `enter_${v.pick}`, loop: false } : { section: `idle_${v.pick}`, loop: true };
+  if (today) return { section: `idle_${today}`, loop: true };
+  return { section: v.overdue ? "ask" : "none", loop: true };
+}
 
 const text = (id: string, value: string, font: string, color: string, x: number, y: number, extra: object = {}): Element => ({
   id,
@@ -173,8 +195,8 @@ const rect = (id: string, x: number, y: number, width: number, height: number, c
 /** Front display, 72x16 in color: the face on the left, the word and a hint beside it. */
 function front(v: View): Element[] {
   const today = v.log[dayKey(new Date())];
-  const shownMood = v.mode === "home" ? today : v.pick;
-  const face: Element = { id: "face", type: "image", path: `images/mood_${shownMood ?? "none"}.png`, x: 1, y: 0 };
+  // The firmware plays the face's motion at 25 fps; the app only says which section.
+  const face: Element = { id: "face", type: "animation", path: "animations/moods.anim", ...faceSection(v, today), x: 0, y: 0 };
   const X = 19;
 
   if (v.mode === "ask") {
@@ -239,18 +261,34 @@ function main(): void {
   let askedOn = "";
   let tick: ReturnType<typeof setTimeout> | undefined;
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
+  let entering = false;
+  let enterTimer: ReturnType<typeof setTimeout> | undefined;
 
   const report = (err: unknown) => console.error(`${APP}: ${errorText(err)}`);
 
   function render(led?: string): void {
     if (stopped || !ready) return;
-    const view: View = { mode, pick, log, settings };
+    const now = new Date();
+    const overdue = settings.remind && !log[dayKey(now)] && now.getHours() * 60 + now.getMinutes() >= minuteOfDay(settings.remindAt);
+    const view: View = { mode, pick, log, settings, entering, overdue };
     void screen.show([...front(view), ...back(view)], led);
+  }
+
+  /** The picked face pops in, then rests in its idle loop. */
+  function popIn(): void {
+    entering = true;
+    if (enterTimer !== undefined) clearTimeout(enterTimer);
+    enterTimer = setTimeout(() => {
+      enterTimer = undefined;
+      entering = false;
+      render();
+    }, ENTER_MS);
   }
 
   function ask(prompted: boolean): void {
     mode = "ask";
     pick = log[dayKey(new Date())] ?? 3;
+    popIn();
     render(prompted ? WHITE : undefined);
     if (prompted && settings.sound) void device.AudioPlay({ application_name: APP, stock_path: CHIME } as never).catch(report);
   }
@@ -293,6 +331,7 @@ function main(): void {
     stopped = true;
     if (tick !== undefined) clearTimeout(tick);
     if (savedTimer !== undefined) clearTimeout(savedTimer);
+    if (enterTimer !== undefined) clearTimeout(enterTimer);
     // The handler calling quit() is the last handle: detach it once that callback has returned.
     setTimeout(unbind, 0);
   }
@@ -301,8 +340,12 @@ function main(): void {
     if (stopped || !ready) return;
     if (event.key === "encoder") {
       if (mode === "ask") {
-        pick = Math.min(5, Math.max(1, pick + event.delta));
-        render();
+        const next = Math.min(5, Math.max(1, pick + event.delta));
+        if (next !== pick) {
+          pick = next;
+          popIn();
+          render();
+        }
       } else if (mode === "home") {
         ask(false);
       }

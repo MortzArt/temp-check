@@ -16,9 +16,13 @@ dist
 .DS_Store
 *.sw?
 
+# Contact sheets written by tools/make_motion.py, to review the animations
+tools/sheets/
+
 # Kept out of the public repository by BUSY Bar Emulator
 .busy/
 submission/
 ._*
 Thumbs.db
 desktop.ini
+/tools/make_motion.py

@@ -18,6 +18,10 @@ A daily mood check-in for BUSY Bar. At a time you choose, Temp Check asks how yo
 
 Set the reminder time and the chime in the app's settings, on the BUSY Bar or in its web page. Keep the app open and it asks at that time, with a chime, if today is not logged yet. The front shows today's mood and your streak; the back shows the last seven days.
 
+The faces are alive: they blink and fidget (Awful's tear rolls, Great bounces), each one pops in as the wheel reaches it, saving gets a reaction to match the mood (confetti for Great, a little heart for Awful), and once the reminder time has passed the "?" face hops to ask. The motion is in `src/animations/moods.anim`, drawn by `tools/make_motion.py` and packed with the BUSY Bar firmware's seq2anim encoder.
+
+![Picking and saving a mood](media/pick-and-save.gif)
+
 ## Settings
 
 Change them in the BUSY Bar's local web interface.
