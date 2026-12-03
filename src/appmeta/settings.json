@@ -1,0 +1,23 @@
+{
+  "format_version": 1,
+  "version": 1,
+  "fields": {
+    "remind": {
+      "type": "boolean",
+      "label": "Daily reminder",
+      "description": "Ask for today's mood at the time below while the app is open.",
+      "default": true
+    },
+    "remind_at": {
+      "type": "time",
+      "label": "Ask at",
+      "description": "When to ask, if today's mood is not logged yet.",
+      "default": "20:00"
+    },
+    "sound": {
+      "type": "boolean",
+      "label": "Chime when asking",
+      "default": true
+    }
+  }
+}
