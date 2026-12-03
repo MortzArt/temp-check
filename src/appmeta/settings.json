@@ -5,7 +5,7 @@
     "remind": {
       "type": "boolean",
       "label": "Daily reminder",
-      "description": "Ask for today's mood at the time below while the app is open.",
+      "description": "Ask for today's mood at the time below while the app is open. To see your whole mood history on your computer, read the README at github.com/MortzArt/temp-check.",
       "default": true
     },
     "remind_at": {
