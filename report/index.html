@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Temp Check · mood report</title>
+<style>
+  /* Moods 1..5 on a diverging scale: red (Awful) -> gray (Okay) -> blue (Great). Validated for color-vision
+     deficiency in light and dark (dataviz validate_palette.js); every mark also carries a label or a tooltip. */
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4; --surface: #ffffff; --ink: #1d1d1f; --ink2: #5e5e63; --ink3: #8b8b90;
+    --line: #e4e4e6; --dot-edge: #ffffff; --grid: #ededee; --empty: #f0f0f1; --empty-edge: #c9c9ce; --accent: #1b64be; --bad: #b8282a;
+    --m1: #b8282a; --m2: #f08383; --m3: #c8c8c8; --m4: #6aabf1; --m5: #1b64be;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111111; --surface: #191919; --ink: #ededed; --ink2: #a9a9ae; --ink3: #77777c;
+      --line: #2c2c2e; --dot-edge: #8b8b90; --grid: #262628; --empty: #222224; --empty-edge: #4a4a4e; --accent: #6aabf1; --bad: #f47c7d;
+      --m1: #f47c7d; --m2: #b4484a; --m3: #3d3d3d; --m4: #215ba3; --m5: #6aabf1;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  h1 { font-size: 24px; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--ink2); margin-top: 2px; }
+  .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .status { color: var(--ink2); font-size: 13px; text-align: right; max-width: 420px; }
+  .status.error { color: var(--bad); }
+  button, .button { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-decoration: none; }
+  button:hover, .button:hover { border-color: var(--ink3); }
+  button:disabled { opacity: .6; cursor: default; }
+  .filters { display: flex; gap: 6px; margin: 0 0 16px; flex-wrap: wrap; }
+  .filters button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .tile, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  .tile { padding: 14px 16px; }
+  .tile .k { color: var(--ink2); font-size: 12px; }
+  .tile .v { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; margin-top: 2px; }
+  .tile .n { color: var(--ink2); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { padding: 16px 18px 18px; margin-bottom: 12px; min-width: 0; }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card .hint { color: var(--ink2); font-size: 12px; margin-bottom: 12px; }
+  .scroll { overflow-x: auto; }
+  svg text { fill: var(--ink2); font-size: 11px; }
+  svg .val { fill: var(--ink); font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; color: var(--ink2); font-size: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .sw.empty { background: transparent; box-shadow: inset 0 0 0 1px var(--empty-edge); }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 9px; border-radius: 7px; font-size: 12px; line-height: 1.35; opacity: 0; transition: opacity .08s; z-index: 10; max-width: 240px; }
+  #tip b { font-weight: 650; }
+  .hit { fill: transparent; cursor: default; }
+  .hl { stroke: var(--ink); stroke-width: 1.5; }
+  details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink2); font-weight: 500; }
+  td .sw { vertical-align: -1px; margin-right: 6px; }
+  .empty-state { text-align: center; padding: 50px 20px; color: var(--ink2); }
+  .empty-state code { background: var(--empty); padding: 2px 6px; border-radius: 5px; }
+  footer { color: var(--ink3); font-size: 12px; margin-top: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Temp Check</h1>
+      <div class="sub">Your mood, day by day, from the BUSY Bar</div>
+    </div>
+    <div class="actions">
+      <div id="status" class="status" role="status">Syncing…</div>
+      <button id="sync" type="button">Sync now</button>
+      <a class="button" href="/moods.csv" download>Download CSV</a>
+    </div>
+  </header>
+
+  <div class="filters" role="group" aria-label="Period">
+    <button type="button" data-range="30">Last 30 days</button>
+    <button type="button" data-range="90">Last 90 days</button>
+    <button type="button" data-range="365">Last year</button>
+    <button type="button" data-range="all">All time</button>
+  </div>
+
+  <div id="content"></div>
+  <footer id="footer"></footer>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const MOODS = [null,
+  { label: "Awful", emoji: "😫" },
+  { label: "Bad", emoji: "🙁" },
+  { label: "Okay", emoji: "😐" },
+  { label: "Good", emoji: "🙂" },
+  { label: "Great", emoji: "😄" },
+];
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY_MS = 86400000;
+
+let store = null;
+let range = new URLSearchParams(location.search).get("range") || localStorage.getItem("tempcheck.range") || "90";
+if (!["30", "90", "365", "all"].includes(range)) range = "90";
+
+// ---- dates (local days, kept as "YYYY-MM-DD") ----
+const pad = (n) => String(n).padStart(2, "0");
+const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dateOf = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const weekdayIdx = (d) => (d.getDay() + 6) % 7; // Monday = 0
+const longDate = (d) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const fill = (v) => `style="fill:var(--m${v})"`;
+const moodName = (v) => `${MOODS[v].emoji} ${MOODS[v].label}`;
+const nearest = (avg) => MOODS[Math.min(5, Math.max(1, Math.round(avg)))];
+
+function today() { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+
+/** The period shown: from..to (inclusive), and its entries. */
+function period() {
+  const keys = Object.keys(store.days).sort();
+  const lastLogged = keys.length ? dateOf(keys[keys.length - 1]) : today();
+  const to = lastLogged > today() ? lastLogged : today();
+  let from;
+  if (range === "all") from = keys.length ? dateOf(keys[0]) : to;
+  else from = addDays(to, -(Number(range) - 1));
+  const entries = keys.filter((k) => { const d = dateOf(k); return d >= from && d <= to; }).map((k) => ({ key: k, date: dateOf(k), v: store.days[k] }));
+  return { from, to, entries, days: Math.round((to - from) / DAY_MS) + 1 };
+}
+
+// ---- streaks over every day ever logged ----
+function streaks() {
+  const has = (d) => store.days[keyOf(d)] !== undefined;
+  let longest = 0, run = 0, prev = null;
+  for (const k of Object.keys(store.days).sort()) {
+    const d = dateOf(k);
+    run = prev && Math.round((d - prev) / DAY_MS) === 1 ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    prev = d;
+  }
+  // Current: counting back from today, or from yesterday while today is still open (as on the bar).
+  let d = has(today()) ? today() : addDays(today(), -1), current = 0;
+  while (has(d)) { current++; d = addDays(d, -1); }
+  return { current, longest };
+}
+
+// ---- sections ----
+function tiles(p) {
+  const n = p.entries.length;
+  const avg = n ? p.entries.reduce((s, e) => s + e.v, 0) / n : 0;
+  const counts = [0, 0, 0, 0, 0, 0];
+  p.entries.forEach((e) => counts[e.v]++);
+  const top = n ? counts.indexOf(Math.max(...counts.slice(1)), 1) : 0;
+  const s = streaks();
+  const tile = (k, v, note) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="n">${note}</div></div>`;
+  return `<div class="tiles">
+    ${tile("Days logged", n, `of ${p.days} day${p.days === 1 ? "" : "s"} in this period`)}
+    ${tile("Average mood", n ? avg.toFixed(1) : "–", n ? `about ${nearest(avg).emoji} ${nearest(avg).label} (1 Awful … 5 Great)` : "no entries yet")}
+    ${tile("Most often", n ? MOODS[top].emoji + " " + MOODS[top].label : "–", n ? `${counts[top]} day${counts[top] === 1 ? "" : "s"}` : "")}
+    ${tile("Streak", `${s.current} day${s.current === 1 ? "" : "s"}`, `longest ever: ${s.longest} day${s.longest === 1 ? "" : "s"}`)}
+  </div>`;
+}
+
+function legend() {
+  return `<div class="legend">${[1, 2, 3, 4, 5].map((v) => `<span><i class="sw" style="background:var(--m${v})"></i>${moodName(v)}</span>`).join("")}<span><i class="sw empty"></i>No entry</span></div>`;
+}
+
+function calendar(p) {
+  const C = 14, G = 3, L = 30, T = 18; // cell, gap, left labels, top labels
+  const start = addDays(p.from, -weekdayIdx(p.from));
+  const weeks = Math.ceil((Math.round((p.to - start) / DAY_MS) + 1) / 7);
+  const w = L + weeks * (C + G), h = T + 7 * (C + G);
+  let out = "";
+  [0, 2, 4].forEach((i) => { out += `<text x="0" y="${T + i * (C + G) + 11}">${WEEKDAYS[i]}</text>`; });
+  let lastMonth = -1, labelEnd = -99;
+  for (let wk = 0; wk < weeks; wk++) {
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(start, wk * 7 + i);
+      if (d < p.from || d > p.to) continue;
+      const x = L + wk * (C + G), y = T + i * (C + G);
+      // A month is named over its first week; a sliver of a month at the start goes unnamed. The first name and January carry the year.
+      if (d.getMonth() !== lastMonth && x >= labelEnd && (d.getDate() <= 7 || (lastMonth === -1 && d.getDate() <= 14))) {
+        const withYear = d.getMonth() === 0 || labelEnd < 0;
+        out += `<text x="${x}" y="11">${MONTHS[d.getMonth()]}${withYear ? " " + d.getFullYear() : ""}</text>`;
+        labelEnd = x + (withYear ? 58 : 30);
+      }
+      lastMonth = d.getMonth();
+      const v = store.days[keyOf(d)];
+      const tip = `<b>${esc(longDate(d))}</b><br>${v ? moodName(v) : "No entry"}`;
+      out += v
+        ? `<rect x="${x}" y="${y}" width="${C}" height="${C}" rx="3" ${fill(v)} data-tip="${esc(tip)}"/>`
+        : `<rect x="${x + 0.5}" y="${y + 0.5}" width="${C - 1}" height="${C - 1}" rx="2.5" style="fill:none;stroke:var(--empty-edge)" data-tip="${esc(tip)}"/>`;
+    }
+  }
+  return `<section class="card"><h2>Calendar</h2><div class="hint">One square per day. Hover a day to see it.</div>
+    <div class="scroll"><svg width="${w}" height="${h}" role="img" aria-label="Mood calendar; the table below lists every day">${out}</svg></div>${legend()}</section>`;
+}
+
+/** Average mood per week (periods up to 90 days) or per month. */
+function trend(p) {
+  const byMonth = p.days > 92;
+  const buckets = new Map();
+  for (const e of p.entries) {
+    const start = byMonth ? new Date(e.date.getFullYear(), e.date.getMonth(), 1) : addDays(e.date, -weekdayIdx(e.date));
+    const k = keyOf(start);
+    if (!buckets.has(k)) buckets.set(k, { start, sum: 0, n: 0 });
+    const b = buckets.get(k); b.sum += e.v; b.n++;
+  }
+  // Every bucket in the period, empty ones included, so gaps show as gaps.
+  const all = [];
+  let cur = byMonth ? new Date(p.from.getFullYear(), p.from.getMonth(), 1) : addDays(p.from, -weekdayIdx(p.from));
+  while (cur <= p.to) {
+    all.push(buckets.get(keyOf(cur)) || { start: cur, n: 0, sum: 0 });
+    cur = byMonth ? new Date(cur.getFullYear(), cur.getMonth() + 1, 1) : addDays(cur, 7);
+  }
+  const W = 920, H = 230, L = 70, R = 16, T = 10, B = 26;
+  const pw = W - L - R, ph = H - T - B;
+  const x = (i) => L + (all.length === 1 ? pw / 2 : (i * pw) / (all.length - 1));
+  const y = (v) => T + ((5 - v) / 4) * ph;
+  let out = "";
+  for (let v = 1; v <= 5; v++) out += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--grid)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${MOODS[v].emoji} ${MOODS[v].label}</text>`;
+  const every = Math.max(1, Math.ceil(all.length / 12));
+  all.forEach((b, i) => {
+    if (i % every === 0) out += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${byMonth ? MONTHS[b.start.getMonth()] + (b.start.getMonth() === 0 || i === 0 ? " " + String(b.start.getFullYear()).slice(2) : "") : b.start.getDate() + " " + MONTHS[b.start.getMonth()]}</text>`;
+  });
+  // The line breaks over buckets with no entries.
+  let path = "", pen = false;
+  all.forEach((b, i) => {
+    if (!b.n) { pen = false; return; }
+    path += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(b.sum / b.n).toFixed(1)}`;
+    pen = true;
+  });
+  out += `<path d="${path}" style="fill:none;stroke:var(--ink3);stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>`;
+  const slot = all.length > 1 ? pw / (all.length - 1) : pw;
+  all.forEach((b, i) => {
+    if (!b.n) return;
+    const avg = b.sum / b.n, r = Math.round(avg);
+    const label = byMonth ? b.start.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : `Week of ${longDate(b.start)}`;
+    const tip = `<b>${esc(label)}</b><br>Average ${avg.toFixed(1)} · about ${moodName(r)}<br>${b.n} day${b.n === 1 ? "" : "s"} logged`;
+    out += `<circle cx="${x(i)}" cy="${y(avg)}" r="5" style="fill:var(--m${r});stroke:var(--dot-edge);stroke-width:1.5"/>`;
+    out += `<rect class="hit" x="${x(i) - slot / 2}" y="${T}" width="${slot}" height="${ph}" data-tip="${esc(tip)}"/>`;
+  });
+  return `<section class="card"><h2>Average mood by ${byMonth ? "month" : "week"}</h2><div class="hint">The dot's colour is the nearest mood. Hover for the numbers.</div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Average mood over time">${out}</svg></section>`;
+}
+
+function distribution(p) {
+  const counts = [0, 0, 0, 0, 0, 0];
+  p.entries.forEach((e) => counts[e.v]++);
+  const n = p.entries.length, max = Math.max(1, ...counts);
+  const W = 440, L = 86, R = 96, row = 32, bar = 16;
+  let out = "";
+  for (let v = 5; v >= 1; v--) {
+    const i = 5 - v, yy = 6 + i * row, len = ((W - L - R) * counts[v]) / max;
+    const pct = n ? Math.round((counts[v] / n) * 100) : 0;
+    out += `<text x="0" y="${yy + 12}" class="val">${MOODS[v].emoji} ${MOODS[v].label}</text>`;
+    out += `<line x1="${L}" x2="${L}" y1="${yy - 4}" y2="${yy + bar + 4}" style="stroke:var(--line)"/>`;
+    if (counts[v]) out += `<rect x="${L}" y="${yy}" width="${Math.max(4, len)}" height="${bar}" rx="4" ${fill(v)}/>`;
+    out += `<text x="${L + Math.max(4, len) + 8}" y="${yy + 12}">${counts[v]} day${counts[v] === 1 ? "" : "s"} · ${pct}%</text>`;
+    out += `<rect class="hit" x="0" y="${yy - 7}" width="${W}" height="${row}" data-tip="${esc(`<b>${moodName(v)}</b><br>${counts[v]} of ${n} days · ${pct}%`)}"/>`;
+  }
+  return `<section class="card"><h2>How often each mood</h2><div class="hint">Days in this period.</div>
+    <svg viewBox="0 0 ${W} ${6 + 5 * row}" width="100%" role="img" aria-label="Days per mood">${out}</svg></section>`;
+}
+
+function weekdays(p) {
+  const sum = [0, 0, 0, 0, 0, 0, 0], n = [0, 0, 0, 0, 0, 0, 0];
+  p.entries.forEach((e) => { const i = weekdayIdx(e.date); sum[i] += e.v; n[i]++; });
+  const W = 440, L = 40, R = 52, row = 26, T = 22;
+  const x = (v) => L + ((v - 1) / 4) * (W - L - R);
+  let out = "";
+  for (let v = 1; v <= 5; v++) out += `<line x1="${x(v)}" x2="${x(v)}" y1="${T - 6}" y2="${T + 7 * row - 8}" style="stroke:var(--grid)"/><text x="${x(v)}" y="11" text-anchor="middle">${MOODS[v].emoji} ${MOODS[v].label}</text>`;
+  for (let i = 0; i < 7; i++) {
+    const yy = T + i * row + 6;
+    out += `<text x="0" y="${yy + 4}" class="val">${WEEKDAYS[i]}</text>`;
+    if (!n[i]) { out += `<text x="${x(1)}" y="${yy + 4}">no entries</text>`; continue; }
+    const avg = sum[i] / n[i], r = Math.round(avg);
+    out += `<circle cx="${x(avg)}" cy="${yy}" r="6" style="fill:var(--m${r});stroke:var(--dot-edge);stroke-width:1.5"/>`;
+    out += `<text x="${W - R + 10}" y="${yy + 4}" class="val">${avg.toFixed(1)}</text>`;
+    out += `<rect class="hit" x="0" y="${yy - row / 2}" width="${W}" height="${row}" data-tip="${esc(`<b>${WEEKDAYS[i]}</b><br>Average ${avg.toFixed(1)} · about ${moodName(r)}<br>${n[i]} day${n[i] === 1 ? "" : "s"} logged`)}"/>`;
+  }
+  return `<section class="card"><h2>By day of the week</h2><div class="hint">Average mood on each weekday.</div>
+    <svg viewBox="0 0 ${W} ${T + 7 * row}" width="100%" role="img" aria-label="Average mood per weekday">${out}</svg></section>`;
+}
+
+function table(p) {
+  const rows = [...p.entries].reverse().map((e) => `<tr><td>${esc(longDate(e.date))}</td><td><i class="sw" style="background:var(--m${e.v})"></i>${moodName(e.v)}</td><td>${e.v}</td></tr>`).join("");
+  return `<section class="card"><details><summary>Every entry in this period (${p.entries.length})</summary>
+    <table><thead><tr><th>Day</th><th>Mood</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table></details></section>`;
+}
+
+function render() {
+  document.querySelectorAll(".filters button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.range === range)));
+  const content = document.getElementById("content");
+  if (!store || Object.keys(store.days).length === 0) {
+    content.innerHTML = `<div class="card empty-state">No moods yet.<br><br>Save a mood with Temp Check on the BUSY Bar, then press <b>Sync now</b>.<br>
+      The bar answers at <code>${esc(store?.bar ?? "")}</code>; start the report with <code>--bar &lt;address&gt;</code> to use another one.</div>`;
+    return;
+  }
+  const p = period();
+  content.innerHTML = tiles(p) + calendar(p) + trend(p) + `<div class="grid2">${distribution(p)}${weekdays(p)}</div>` + table(p);
+  document.getElementById("footer").textContent = `${Object.keys(store.days).length} days saved on this computer in ${store.file}. Every synced day stays there, even after the bar forgets it.`;
+}
+
+function showStatus(sync) {
+  const el = document.getElementById("status");
+  const last = store.lastSync ? new Date(store.lastSync).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
+  if (!sync) { el.textContent = `Last synced ${last}`; el.classList.remove("error"); return; }
+  if (sync.ok) {
+    const what = sync.added || sync.changed ? `${sync.added} new, ${sync.changed} changed` : "nothing new";
+    el.textContent = `Synced with the bar at ${store.bar} just now: ${what}`;
+    el.classList.remove("error");
+  } else {
+    el.textContent = `Couldn't sync: ${sync.error}. Showing what's saved here (last synced ${last}).`;
+    el.classList.add("error");
+  }
+}
+
+async function load(doSync) {
+  const btn = document.getElementById("sync");
+  btn.disabled = true;
+  if (doSync) document.getElementById("status").textContent = "Syncing…";
+  try {
+    const res = await fetch(doSync ? "/api/sync" : "/api/data", { method: doSync ? "POST" : "GET" });
+    store = await res.json();
+    showStatus(store.sync);
+  } catch (err) {
+    document.getElementById("status").textContent = "The report server isn't running (node report/server.mjs).";
+    document.getElementById("status").classList.add("error");
+  }
+  btn.disabled = false;
+  render();
+}
+
+document.getElementById("sync").addEventListener("click", () => load(true));
+document.querySelectorAll(".filters button").forEach((b) => b.addEventListener("click", () => {
+  range = b.dataset.range;
+  localStorage.setItem("tempcheck.range", range);
+  render();
+}));
+
+// One tooltip for every mark: anything with data-tip.
+const tip = document.getElementById("tip");
+let hovered = null;
+document.addEventListener("mousemove", (ev) => {
+  const t = ev.target.closest ? ev.target.closest("[data-tip]") : null;
+  if (hovered && hovered !== t) hovered.classList.remove("hl");
+  hovered = t;
+  if (!t) { tip.style.opacity = 0; return; }
+  if (t.tagName === "rect" && !t.classList.contains("hit")) t.classList.add("hl");
+  tip.innerHTML = t.dataset.tip;
+  const r = tip.getBoundingClientRect();
+  const left = Math.min(window.innerWidth - r.width - 8, ev.clientX + 14);
+  const top = ev.clientY + r.height + 22 > window.innerHeight ? ev.clientY - r.height - 12 : ev.clientY + 16;
+  tip.style.left = left + "px"; tip.style.top = top + "px"; tip.style.opacity = 1;
+});
+
+load(true);
+</script>
+</body>
+</html>

@@ -30,6 +30,25 @@ Change them in the BUSY Bar's local web interface.
 - **Ask at**: When to ask, if today's mood is not logged yet. Default: 20:00.
 - **Chime when asking**: Default: on.
 
+## Mood report on your computer
+
+The bar keeps a year of moods. `report/` copies them to your computer and shows the whole history on a web page: a calendar, the average mood by week or month, how often each mood comes up, and each day of the week. Every day it has copied stays on your computer, even after the bar drops it.
+
+It needs [Node.js](https://nodejs.org) 18 or newer and nothing else. From this folder:
+
+```sh
+node report/server.mjs                                   # a BUSY Bar on USB (10.0.4.20)
+node report/server.mjs --bar 192.168.1.42 --key <password>   # on Wi-Fi: its IP, and its HTTP API password if it has one
+node report/server.mjs --bar 127.0.0.1:8640              # BUSY Bar Emulator
+```
+
+Then open http://localhost:8787. The page syncs when it opens and when you press **Sync now**. **Download CSV** gives you every day as a spreadsheet.
+
+- The moods are kept in `~/.temp-check/moods.json` (`--data <file>` to keep them elsewhere).
+- `--once` syncs without starting the page, for a scheduled job.
+- The page is only served on this computer (127.0.0.1). The only request it makes is to the bar.
+- Sync at least once a year, or the oldest days will be gone from the bar before they are copied.
+
 ## Build and install
 
 ```sh

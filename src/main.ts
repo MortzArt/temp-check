@@ -20,8 +20,8 @@ const MOODS = [
 const mood = (n: number) => MOODS[n - 1]!;
 
 const LOG_KEY = "log";
-/** Days of history kept on the bar: enough for the week shown, small enough for localStorage. */
-const KEEP_DAYS = 60;
+/** Days of history kept on the bar: a year (about 4 KB), so report/ on a computer can sync it now and then and keep the rest. */
+const KEEP_DAYS = 366;
 /**
  * Lengths of the one-shot sections of animations/moods.anim, in ms (frames / 25 fps), from tools/make_motion.py:
  * a face pops in when the wheel reaches it, and the saved mood's acknowledgement plays before the home screen.
